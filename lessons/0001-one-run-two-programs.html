@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>0001 · One run, two programs: the map of a linear static analysis</title>
+<link rel="stylesheet" href="../assets/course.css">
+<script src="../assets/course.js"></script>
+</head>
+<body>
+<main>
+
+<h1>One run, two programs</h1>
+<p class="subtitle">The map of a linear static analysis, traced through ccx 2.24 and ccx-rs</p>
+
+<div class="meta">
+  <span>Lesson 0001</span>
+  <span>~60 min</span>
+  <span>ccx-rs @ <a href="https://github.com/acc-aqt/ccx-rs/tree/9341e561c853200e149e0bec78f430be9744fb2c"><code>9341e56</code></a></span>
+  <span>ccx 2.24 @ <a href="https://github.com/Dhondtguido/CalculiX/tree/57a4e718102da4af484911f9c3cd753849d454ab"><code>57a4e71</code></a></span>
+</div>
+
+<div class="win">
+  <strong>Your win today</strong>
+  Given any phase of a linear static run (read, number, assemble, solve, recover, write), you can name
+  the ccx routine and the ccx-rs function that does it. You will also have seen the two solvers
+  disagree on purpose, twice, and know why.
+</div>
+
+<div class="prose">
+<p>
+You want to <em>learn the FEM internals</em> and <em>judge ccx-rs's quality</em>
+(<a href="https://github.com/acc-aqt/teach-ccx-rs/blob/main/MISSION.md">mission</a>). Both start with the same question:
+<em>where does each piece of FEM live in each program?</em> Without that map, every later
+lesson on elements, constraints or the solver has nowhere to hang. So today is the map.
+</p>
+</div>
+
+<h2>1 · Six phases you already know</h2>
+
+<div class="prose">
+<p>
+From FEM basics you know what a linear static analysis does: read a model, decide which
+degrees of freedom are unknown, assemble <i>K</i> and <i>f</i>, solve <i>K u = f</i>, then
+compute reactions, strains and stresses from <i>u</i>. Both programs do exactly this, in
+this order. Only the names differ:
+</p>
+</div>
+
+<div class="pipeline" role="table" aria-label="Pipeline of a linear static run in ccx and ccx-rs">
+  <div class="rowlabel"></div>
+  <div class="phase">① Read deck</div>
+  <div class="phase">② Number DOFs</div>
+  <div class="phase">③ Assemble <i>K</i>, <i>f</i></div>
+  <div class="phase">④ Solve</div>
+  <div class="phase">⑤ Recover</div>
+  <div class="phase">⑥ Write</div>
+
+  <div class="rowlabel ccx">ccx 2.24</div>
+  <div><a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/src/readinput.c"><code>readinput.c</code></a> + <a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/src/calinput.f"><code>calinput.f</code></a></div>
+  <div><a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/src/mastruct.c"><code>mastruct.c</code></a></div>
+  <div><a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/src/mafillsm.f"><code>mafillsm.f</code></a> → <a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/src/e_c3d.f"><code>e_c3d.f</code></a></div>
+  <div><a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/src/spooles.c"><code>spooles.c</code></a> (or PARDISO, PaStiX)</div>
+  <div><a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/src/results.c"><code>results.c</code></a> (also writes <code>.dat</code>)</div>
+  <div><a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/src/frd.c"><code>frd.c</code></a></div>
+
+  <div class="rowlabel rs">ccx-rs</div>
+  <div><a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/input/mod.rs#L66"><code>input::read_deck</code></a></div>
+  <div><a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/constraints.rs#L30"><code>constraints::DofMap</code></a></div>
+  <div><a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/analysis.rs#L139"><code>analysis::assemble</code></a> → <a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/elements/mod.rs#L41"><code>elements::stiffness</code></a></div>
+  <div><a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/solver.rs#L135"><code>solver::FaerCholesky</code></a></div>
+  <div><a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/analysis.rs#L213"><code>analysis::recover</code></a></div>
+  <div><a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/dat.rs#L13"><code>dat.rs</code></a> + <a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/frd.rs#L41"><code>frd.rs</code></a></div>
+</div>
+
+<div class="prose-with-margin">
+<p>
+The ccx row is not my invention. Dhondt describes it in the manual's chapter on program structure:
+<em>"For each step: reading the step input data, determining the matrix structure, filling
+and solving the set of equations, storing the results."</em>
+<span class="sidenote">ccx 2.24 manual, §10 "Program structure", and its subsection "Linear static analysis"
+(<a href="https://www.dhondt.de/ccx_2.24.pdf">PDF</a>;
+<a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/doc/CalculiX.tex#L32579">LaTeX source, line 32579</a>).</span>
+For a linear static step he lists: fill the matrix (<code>mafillsm</code>), solve (<code>spooles</code>),
+compute results incl. <code>.dat</code> output (<code>results</code>), store in <code>.frd</code>.
+That is phases ③ to ⑥.
+</p>
+<p>
+This page is a one-off. The table lives on as a printable sheet:
+<a href="../reference/architecture-map.html">reference / architecture map</a>.
+</p>
+</div>
+
+<h2>2 · Just enough Rust to read the next snippet</h2>
+
+<div class="prose">
+<p>
+You do not need to write Rust for this course, only read it. Six constructs cover the
+snippets below. Each one has a Python cousin:
+</p>
+</div>
+
+<table class="prose" style="max-width:52rem">
+  <thead><tr><th>Rust</th><th>Python cousin</th><th>What to read it as</th></tr></thead>
+  <tbody>
+    <tr><td><code>fn f(x: &amp;Model) -&gt; Result&lt;T&gt;</code></td><td><code>def f(x: Model) -&gt; T</code></td><td>Type hints, but the compiler enforces them.</td></tr>
+    <tr><td><code>&amp;x</code> / <code>&amp;mut x</code></td><td>passing an object</td><td>"Lend <code>x</code>, read-only" / "lend it, and allow changes". The compiler checks that nobody else changes it in the meantime.</td></tr>
+    <tr><td><code>Result&lt;T&gt;</code> and <code>?</code></td><td><code>raise</code> / exceptions</td><td>A function that can fail says so in its type. <code>?</code> means "if this failed, return the error to my caller now".</td></tr>
+    <tr><td><code>match x { A =&gt; …, B =&gt; … }</code></td><td><code>match x: case A: …</code></td><td>Like Python 3.10 <code>match</code>, but the compiler <em>refuses to build</em> if a case is missing.</td></tr>
+    <tr><td><code>|e| e.len()</code> and <code>|| …</code></td><td><code>lambda e: len(e)</code></td><td>A closure: a small inline function.</td></tr>
+    <tr><td><code>enum ElementType { C3D8, C3D20, … }</code></td><td><code>class ElementType(Enum)</code></td><td>A closed set of variants. Combined with <code>match</code>, the compiler finds every place a new variant must be handled.</td></tr>
+  </tbody>
+</table>
+
+<div class="prose"><p>
+This table is also on the <a href="../reference/rust-reading-kit.html">Rust reading kit</a>, which will grow lesson by lesson.
+For the real explanation, see <a href="https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html">The Rust Book, ch. 9.2 (<code>Result</code> and <code>?</code>)</a>
+and <a href="https://doc.rust-lang.org/book/ch06-02-match.html">ch. 6.2 (<code>match</code>)</a>.
+</p></div>
+
+<h2>3 · Side by side: who runs the step?</h2>
+
+<div class="prose"><p>
+Here is where each program hands a linear static step from the top level to the code that does it.
+</p></div>
+
+<div class="compare">
+  <figure class="ccx">
+    <figcaption><span>ccx · CalculiX.c</span><a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/src/CalculiX.c#L1232-L1282">L1232–1282</a></figcaption>
+<pre><code>/* nmethod=1:  static analysis   */
+/* nmethod=2:  frequency analysis  */
+/* nmethod=3:  buckling analysis */
+/* … 16 analysis types in total … */
+
+if((nmethod&lt;=1)||(nmethod==11)||
+   ((iperturb[0]&gt;1)&amp;&amp;(nmethod&lt;8)))
+  {
+  if(iperturb[0]&lt;2){
+    …
+    <mark>linstatic(co,&amp;nk,&amp;kon,&amp;ipkon,&amp;lakon,&amp;ne,
+      nodeboun,ndirboun,xboun,&amp;nboun,
+      ipompc,nodempc,coefmpc,labmpc,&amp;nmpc,
+      nodeforc,ndirforc,xforc,&amp;nforc,
+      …  /* 127 arguments in total */
+      orname,itempuser,t0g,t1g,jmax,
+      imastload,pmastload);</mark>
+  }else{
+    … nonlingeo(…)   /* nonlinear */</code></pre>
+  </figure>
+  <figure class="rs">
+    <figcaption><span>ccx-rs · lib.rs</span><a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/lib.rs#L48-L79">L48–79</a></figcaption>
+<pre><code>let deck = timed(&amp;mut times.parse, || {
+    input::read_deck(&amp;DeckSource::file_system(),
+                     &amp;input_path, &amp;mut diagnostics)
+});
+print_diagnostics(&amp;diagnostics);
+let deck = deck?;
+…
+<mark>analysis::run_steps(&amp;deck, &amp;solver, &amp;mut times,
+                    |event| {</mark>
+    match event {
+        StepEvent::Started(number) =&gt; { … }
+        StepEvent::Finished(StepOutcome { step, solved })
+            =&gt; timed(&amp;mut step_writing, || {
+                …
+                dat::write_step(&amp;mut dat, &amp;deck.model, …);
+                frd.write_step(&amp;deck.model, …);
+            }),
+    }
+    Ok(())
+})?;</code></pre>
+  </figure>
+</div>
+
+<div class="prose-with-margin">
+<p>What to notice:</p>
+<ul>
+  <li><strong>How the model travels.</strong> ccx passes the model as loose arrays:
+  <code>co</code> holds coordinates, <code>kon</code> connectivity, <code>lakon</code> element labels,
+  <code>nodeboun</code>/<code>ndirboun</code>/<code>xboun</code> the boundary conditions (node, direction, value).
+  It takes 127 of them to call <code>linstatic</code>, and the meaning of each lives in naming conventions.
+  <span class="sidenote">This is deliberate. The manual's §9 "Programming rules": <em>"There are NO commons in the
+  code. All data transfer is through arguments of subroutine calls."</em> The same section asks for only 1-D arrays in C
+  (so C and Fortran agree on memory layout) and names that follow Fortran's implicit typing: integers start with
+  <code>i</code>–<code>n</code> (<code>nk</code>, <code>ne</code>, <code>kon</code>), reals with other letters (<code>co</code>, <code>xboun</code>).
+  (<a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/doc/CalculiX.tex#L32522">source</a>)</span>
+  ccx-rs passes one <code>&amp;deck</code>, and its type spells out what is inside.</li>
+  <li><strong>How failure travels.</strong> ccx calls <code>FORTRAN(stop,())</code> on errors. In ccx-rs, every
+  phase returns a <code>Result</code>, and the trailing <code>?</code> passes errors up to
+  <a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/main.rs#L8-L16"><code>main</code></a>,
+  which prints them and exits with code 201, the same code ccx uses for fatal errors.</li>
+  <li><strong>Scope.</strong> ccx's dispatcher chooses among 16 analysis types. ccx-rs has one: linear static.
+  That is why it fits in about 6,800 lines, against roughly 330,000 lines of Fortran and C in ccx.
+  <span class="sidenote">Counted with <code>wc -l</code> over <code>src/*.rs</code> (ccx-rs) and
+  <code>src/*.f src/*.c</code> (ccx) at the pinned commits.</span>
+  Compare the two at equal scope before you call ccx-rs "simpler".</li>
+</ul>
+</div>
+
+<h2>4 · Side by side: the heart of assembly</h2>
+
+<div class="prose"><p>
+Phase ③ in both programs is a loop over elements. Each pass computes the element stiffness
+and adds it into the global matrix. The interesting part is how each program decides
+<em>what kind</em> of element it is looking at.
+</p></div>
+
+<div class="compare">
+  <figure class="ccx">
+    <figcaption><span>ccx · mafillsm.f</span><a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/src/mafillsm.f#L121-L135">L121–135, 259</a></figcaption>
+<pre><code>!     mechanical analysis: loop over all elements
+        do i=nea,neb
+          if((ipkon(i).lt.0).or.
+     &amp;       (lakon(i)(1:1).eq.'F')) cycle
+          indexe=ipkon(i)
+          if(<mark>lakon(i)(1:5).eq.'C3D8I'</mark>) then
+            nope=11
+          elseif(<mark>lakon(i)(4:5).eq.'20'</mark>) then
+            nope=20
+          elseif(<mark>lakon(i)(4:4).eq.'8'</mark>) then
+            nope=8
+          …
+            call e_c3d(co,kon,lakon(i),p1,p2,om,
+     &amp;           bodyf,nbody,s,sm,ff,i, … )</code></pre>
+  </figure>
+  <figure class="rs">
+    <figcaption><span>ccx-rs · elements/mod.rs</span><a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/elements/mod.rs#L41-L57">L41–57</a></figcaption>
+<pre><code>pub fn stiffness(
+    kind: ElementType,
+    coords: &amp;[[f64; 3]],
+    d: &amp;ElasticityMatrix,
+    hourglass_modulus: f64,
+) -&gt; std::result::Result&lt;ElementStiffness, String&gt; {
+    <mark>match kind {</mark>
+        ElementType::C3D8  =&gt; c3d8::stiffness(coords, d),
+        ElementType::C3D8R =&gt; c3d8r::stiffness(coords, d,
+                                    hourglass_modulus),
+        ElementType::C3D4  =&gt; tet::stiffness(Tet::Linear, …),
+        ElementType::C3D10 =&gt; tet::stiffness(Tet::Quadratic, …),
+        ElementType::C3D6  =&gt; c3d6::stiffness(coords, d),
+        ElementType::C3D15 =&gt; c3d15::stiffness(coords, d),
+        ElementType::C3D20 =&gt; c3d20::stiffness(Integration::Full, …),
+        ElementType::C3D20R =&gt; c3d20::stiffness(Integration::Reduced, …),
+    }
+}</code></pre>
+  </figure>
+</div>
+
+<div class="prose-with-margin">
+<p>
+ccx identifies an element by <em>characters at fixed positions</em> in an 8-character label:
+<code>lakon(i)(4:5)</code> is "characters 4 to 5". Order matters. <code>C3D8I</code> must be tested before
+the generic <code>'8'</code> check, or it would be treated as a plain 8-node brick. ccx-rs uses an
+<a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/model.rs#L11-L21"><code>enum ElementType</code></a>
+with eight variants. Because <code>match</code> must cover every variant, adding a ninth element (say
+<code>C3D8I</code>) makes the compiler list every <code>match</code> that now needs a branch.
+</p>
+<p>
+Is that strictly better? For <em>maintenance</em>, yes. But ccx's label trick is also what lets one
+<code>e_c3d.f</code> serve dozens of element variants (plane stress, axisymmetric and shell elements expanded
+to 3-D bricks). ccx-rs has not had to solve that problem yet. Hold that thought for the ledger.
+</p>
+</div>
+
+<h2>5 · Lab: run both solvers and make them disagree</h2>
+
+<div class="prose">
+<p>About 25 minutes. You need a terminal. Your ccx 2.24 is already installed (the
+<code>calculix-bench</code> micromamba env that ccx-rs's benchmarks use). Rust is not installed yet.</p>
+</div>
+
+<ol class="steps prose">
+  <li>
+    <strong>Install Rust</strong> (the official installer; it changes only <code>~/.cargo</code>, <code>~/.rustup</code> and your shell profile):
+<pre><code>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+cargo --version</code></pre>
+    Reference: <a href="https://www.rust-lang.org/tools/install">rust-lang.org/tools/install</a>.
+  </li>
+  <li>
+    <strong>Build ccx-rs</strong> at the commit this lesson pins. The workspace keeps a read-only clone in <code>sources/ccx-rs</code>:
+<pre><code>cd ~/SoftwareProjects/teach-ccx-rs/sources/ccx-rs
+git checkout 9341e56
+cargo build --release          # first build: a minute or two
+export CCXRS=$PWD/target/release/ccx-rs
+export CCX=~/micromamba/envs/calculix-bench/bin/ccx</code></pre>
+  </li>
+  <li>
+    <strong>One element, both solvers.</strong> Copy the smallest test deck (a single distorted C3D8, clamped face, point load) into a scratch folder:
+<pre><code>mkdir -p ~/ccx-lab && cd ~/ccx-lab
+cp ~/SoftwareProjects/teach-ccx-rs/sources/ccx-rs/tests/decks/c3d8_single_cload.inp base.inp
+mkdir -p ccx rs &amp;&amp; cp base.inp ccx/ &amp;&amp; cp base.inp rs/
+(cd ccx &amp;&amp; $CCX -i base &gt; /dev/null)
+(cd rs  &amp;&amp; $CCXRS -i base --timing)
+diff ccx/base.dat rs/base.dat</code></pre>
+    <div class="predict"><label for="p-diff">Predict before you run: how will the two .dat files differ?</label><textarea id="p-diff"></textarea></div>
+    <details class="reveal"><summary>What I got</summary>
+      <p>The displacement blocks are <em>identical</em> to print precision. <code>diff</code> still reports lines.
+      They are force components of order 10<sup>−15</sup> where the true value is 0 (for example the
+      <code>z</code> force at the loaded node). That is floating-point round-off. The two programs add the
+      same numbers in a different order. So "same result" never means byte-identical; it means equal within
+      a tolerance. Remember this for the lesson on how ccx-rs is verified (its
+      <a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/bench/REPORT.md">benchmark report</a> defines that tolerance).</p>
+    </details>
+  </li>
+  <li>
+    <strong>Read the <code>--timing</code> output against the map.</strong> ccx-rs prints wall-clock times for
+    <code>parse</code>, <code>assemble</code>, <code>order</code>, <code>factorize</code>, <code>solve</code>,
+    <code>recovery</code>, <code>write</code>.
+    <div class="predict"><label for="p-phases">Which phase on the map (①–⑥) does each timing line belong to? Which phase got split in two, and why might that be?</label><textarea id="p-phases"></textarea></div>
+    <details class="reveal"><summary>Answer</summary>
+      <p>parse = ①, assemble = ② + ③ (the <code>DofMap</code> is built inside <code>assemble</code>), order + factorize + solve = ④,
+      recovery = ⑤, write = ⑥. Phase ④ is split because a sparse direct solver works in three stages:
+      <em>reorder</em> the unknowns to limit fill-in, <em>factorize</em> <i>K</i> = <i>LL</i><sup>T</sup>, then
+      <em>solve</em> with forward and back substitution. <code>nnz_l</code> is the number of non-zeros in <i>L</i>.
+      On big models, order and factorize dominate. We'll come back to this in the solver lesson.</p>
+    </details>
+  </li>
+  <li>
+    <strong>Disagreement #1: a typo.</strong> Change <code>*STATIC</code> to <code>*STATICS</code> and run both:
+<pre><code>sed 's/^\*STATIC$/*STATICS/' base.inp &gt; typo.inp
+cp typo.inp ccx/ &amp;&amp; cp typo.inp rs/
+(cd ccx &amp;&amp; $CCX -i typo; echo "exit $?")
+(cd rs  &amp;&amp; $CCXRS -i typo; echo "exit $?")</code></pre>
+    <div class="predict"><label for="p-typo">Predict what each solver does.</label><textarea id="p-typo"></textarea></div>
+    <details class="reveal"><summary>What I got</summary>
+      <p><strong>ccx</strong> exits 0 with the same results as before. It matches keywords as
+      <em>prefixes</em>, so <code>*STATICS</code> reads as <code>*STATIC</code>.
+      <strong>ccx-rs</strong> stops: <code>*ERROR reading input, line 22 of typo.inp: unsupported keyword *STATICS</code>, exit 201.
+      Here the typo was harmless. But the same rule turns Abaqus's <code>*ELEMENT OUTPUT</code> into
+      <code>*ELEMENT</code>. See the README's
+      <a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/README.md#behaviour-differences-from-ccx-224">behaviour differences</a>, row "Exact keyword matching".</p>
+    </details>
+  </li>
+  <li>
+    <strong>Disagreement #2: forget the supports.</strong> Delete the <code>*BOUNDARY</code> card:
+<pre><code>grep -v -e '^\*BOUNDARY' -e '^FIX,1,3' base.inp &gt; free.inp
+cp free.inp ccx/ &amp;&amp; cp free.inp rs/
+(cd ccx &amp;&amp; $CCX -i free &gt; /dev/null; echo "exit $?"; grep -A3 displacements free.dat | head -4)
+(cd rs  &amp;&amp; $CCXRS -i free; echo "exit $?")</code></pre>
+    <div class="predict"><label for="p-free">Predict, from FEM theory: what is wrong with <i>K</i> now, and what will each solver do about it?</label><textarea id="p-free"></textarea></div>
+    <details class="reveal"><summary>What I got</summary>
+      <p>Without supports, <i>K</i> has six rigid-body modes, so it is singular. <strong>ccx</strong> exits 0 and prints
+      displacements around 10<sup>13</sup>–10<sup>14</sup>. Round-off kept the factorization from breaking down, and the garbage looks like a
+      result. <strong>ccx-rs</strong> stops: <code>the stiffness matrix is singular: the model has rigid-body modes
+      (insufficient boundary conditions) or unconnected degrees of freedom</code>, exit 201.
+      (The README says ccx gives about 10<sup>11</sup>–10<sup>12</sup>. On this deck it was larger. The point stands.)</p>
+    </details>
+  </li>
+</ol>
+
+<h2>6 · Start the ledger</h2>
+
+<div class="prose">
+<p>
+Your mission includes <em>judging</em> ccx-rs, so every lesson adds rows to a running
+<a href="../reference/better-worse-ledger.html">better / worse ledger</a>. From today:
+</p>
+</div>
+
+<table class="prose" style="max-width:56rem">
+  <thead><tr><th>Aspect</th><th>Verdict for ccx-rs</th><th>Evidence</th></tr></thead>
+  <tbody>
+    <tr><td>Bad input (typos, unknown cards)</td><td><span class="tag better">better</span></td><td>Hard error with line number vs. silent prefix match (lab step 5).</td></tr>
+    <tr><td>Singular models</td><td><span class="tag better">better</span></td><td>Detected and reported vs. garbage with exit 0 (lab step 6).</td></tr>
+    <tr><td>Readability of data flow</td><td><span class="tag better">better</span></td><td>Typed <code>Deck</code>/<code>Model</code> vs. 127 loose arrays (§3).</td></tr>
+    <tr><td>Feature coverage</td><td><span class="tag worse">worse</span></td><td>1 of 20 procedures, 8 of 68 element types; 30 of 643 ccx test decks in scope (<a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/README.md#migration-status">README</a>).</td></tr>
+    <tr><td>Linear static accuracy</td><td><span class="tag mixed">equal so far</span></td><td>Same displacements as ccx on one element (lab step 3). One deck is an anecdote, not evidence. A later lesson covers the benchmarks.</td></tr>
+    <tr><td>Generality of design</td><td><span class="tag mixed">open</span></td><td>Easy to be clean at 1/16 of the scope. Will the <code>enum</code>/<code>match</code> design stay clean at 68 element types? (§4)</td></tr>
+  </tbody>
+</table>
+
+<h2>7 · Retrieval check</h2>
+
+<div class="prose"><p>Answer from memory. If you scroll up first, you only practise scrolling.</p></div>
+
+<p class="quiz-score"></p>
+
+<div class="quiz" data-n="1" data-answer="2">
+  <p class="q">In ccx 2.24, which routine fills the global stiffness matrix for a static step?</p>
+  <ol class="options"><li>results.c</li><li>mastruct.c</li><li>mafillsm.f</li><li>calinput.f</li></ol>
+  <p class="feedback"><code>mafillsm.f</code> ("matrix fill, stiffness/mass") loops over elements and calls <code>e_c3d.f</code> for each. <code>mastruct.c</code> only sets up the <em>sparsity pattern</em> beforehand (phase ②).</p>
+</div>
+
+<div class="quiz" data-n="2" data-answer="0">
+  <p class="q">A ccx-rs phase fails. How does the error reach the user?</p>
+  <ol class="options"><li>Returned as Result, passed up by ?</li><li>Printed, and then the run silently continues</li><li>Raised as a panic, caught by main</li><li>Written into the .dat file as text</li></ol>
+  <p class="feedback">Each phase returns <code>Result</code>; <code>?</code> hands an <code>Err</code> to the caller, up to <code>main</code>, which prints it and exits with 201.</p>
+</div>
+
+<div class="quiz" data-n="3" data-answer="3">
+  <p class="q">Why does ccx treat <code>*STATICS</code> as <code>*STATIC</code>?</p>
+  <ol class="options"><li>It autocorrects typos by edit distance</li><li>Its manual lists STATICS as alias</li><li>It ignores all trailing letters always</li><li>It matches keyword names as prefixes</li></ol>
+  <p class="feedback">ccx compares the start of the blank-stripped card text with the keyword name. ccx-rs requires exact names (README, "Exact keyword matching").</p>
+</div>
+
+<div class="quiz" data-n="4" data-answer="1">
+  <p class="q">Adding element C3D8I to ccx-rs: what does the compiler do for you?</p>
+  <ol class="options"><li>Generates the new C3D8I stiffness routine itself</li><li>Flags every match missing the new variant</li><li>Nothing; the label string decides at runtime</li><li>Converts the ccx Fortran routine to Rust</li></ol>
+  <p class="feedback">A <code>match</code> on an <code>enum</code> must be exhaustive, so each <code>match ElementType</code> without a <code>C3D8I</code> branch is a compile error. In ccx a forgotten <code>if</code> on <code>lakon</code> just falls through at runtime.</p>
+</div>
+
+<div class="quiz" data-n="5" data-answer="2">
+  <p class="q">Your diff shows forces of 2e-15 vs 7e-15 where theory says 0. This is…</p>
+  <ol class="options"><li>a bug in ccx-rs's element routine</li><li>a bug in ccx's SPOOLES build</li><li>round-off from a different summation order</li><li>a units mismatch between both decks</li></ol>
+  <p class="feedback">Both are zero to machine precision (about 1e-16 relative to the 10 N load). Comparing FE results always needs a tolerance.</p>
+</div>
+
+<div class="quiz" data-n="6" data-answer="0">
+  <p class="q">ccx-rs's <code>--timing</code> splits the solve into order, factorize, solve. Why "order"?</p>
+  <ol class="options"><li>Renumbering unknowns limits fill-in in L</li><li>Deck steps must be time-sorted first</li><li>Elements must be sorted before assembly</li><li>Output lines get sorted by node</li></ol>
+  <p class="feedback">Sparse Cholesky creates new non-zeros ("fill-in") in <i>L</i>. A good ordering of the unknowns keeps that small. It is often the difference between seconds and minutes.</p>
+</div>
+
+<h2>Read next</h2>
+
+<div class="callout source">
+  <p><strong>CalculiX CrunchiX User's Manual 2.24, §10 "Program structure"</strong>, by Guido Dhondt.
+  Read the introduction and the subsection "Linear static analysis" (about 2 pages). This is the
+  author describing his own architecture, and it is the ccx side of every comparison we'll make.
+  <a href="https://www.dhondt.de/ccx_2.24.pdf">PDF</a> ·
+  <a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/doc/CalculiX.tex#L32579">LaTeX source</a></p>
+  <p>Then the ccx-rs side: the README's
+  <a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/README.md#behaviour-differences-from-ccx-224">"Behaviour differences from ccx 2.24"</a> table (12 rows). Today you reproduced two of them.</p>
+</div>
+
+<div class="callout ask">
+  <p>Ask me anything that's unclear. Examples: "what does <code>'_</code> in <code>StepEvent&lt;'_&gt;</code> mean?",
+  "why does ccx need <code>mastruct</code> before <code>mafillsm</code>?", "show me <code>e_c3d.f</code> for C3D8".
+  Your questions also tell me what goes into the next lesson.</p>
+</div>
+
+<div class="callout stale">
+  <p>ccx-rs keeps changing. Links above point at commit <code>9341e56</code> (2026-12-05). To see what has changed in the code this lesson covers since then:
+  <code>git -C sources/ccx-rs fetch &amp;&amp; git -C sources/ccx-rs log --oneline 9341e56..origin/main -- src/lib.rs src/analysis.rs src/elements/mod.rs</code></p>
+</div>
+
+<nav class="lesson-nav">
+  <span><a href="../index.html">← Course index</a></span>
+  <span><a href="../reference/architecture-map.html">Architecture map</a> · <a href="../reference/rust-reading-kit.html">Rust kit</a> · <a href="../reference/better-worse-ledger.html">Ledger</a></span>
+  <span>0002 → (next session)</span>
+</nav>
+
+</main>
+</body>
+</html>

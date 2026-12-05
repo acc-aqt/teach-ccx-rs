@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference · Architecture map: ccx 2.24 ↔ ccx-rs</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body class="reference">
+<main>
+
+<h1>Architecture map</h1>
+<p class="subtitle">Where each phase of a linear static run lives in ccx 2.24 and in ccx-rs</p>
+
+<div class="meta">
+  <span>Reference</span>
+  <span>ccx-rs @ <a href="https://github.com/acc-aqt/ccx-rs/tree/9341e561c853200e149e0bec78f430be9744fb2c"><code>9341e56</code></a></span>
+  <span>ccx 2.24 @ <a href="https://github.com/Dhondtguido/CalculiX/tree/57a4e718102da4af484911f9c3cd753849d454ab"><code>57a4e71</code></a></span>
+  <span>From lesson <a href="../lessons/0001-one-run-two-programs.html">0001</a></span>
+</div>
+
+<h2>Phases of a linear static step</h2>
+
+<table>
+  <thead><tr><th>#</th><th>Phase</th><th>ccx 2.24</th><th>ccx-rs</th><th>ccx-rs <code>--timing</code> line</th></tr></thead>
+  <tbody>
+    <tr><td>①</td><td>Read the deck</td>
+      <td><code>readinput.c</code> (lines into memory), <code>calinput.f</code> (interpret cards)</td>
+      <td><code>input::read_deck</code> → <code>Deck</code> { <code>model</code>, <code>equations</code>, <code>steps</code>, … }</td>
+      <td><code>parse</code></td></tr>
+    <tr><td>②</td><td>Number DOFs, matrix structure</td>
+      <td><code>mastruct.c</code> (sparsity pattern; called from <code>CalculiX.c</code>)</td>
+      <td><code>constraints::DofMap::new</code>, <code>SymmetricMatrix::from_groups</code></td>
+      <td rowspan="2"><code>assemble</code></td></tr>
+    <tr><td>③</td><td>Assemble <i>K</i>, <i>f</i></td>
+      <td><code>linstatic.c</code> → <code>mafillsmmain.c</code> → <code>mafillsm.f</code> → <code>e_c3d.f</code> per element</td>
+      <td><code>analysis::assemble</code> → <code>elements::stiffness</code> (<code>match ElementType</code>)</td></tr>
+    <tr><td>④</td><td>Solve <i>K u = f</i></td>
+      <td><code>spooles.c</code>, <code>pardiso.c</code> or <code>pastix.c</code> (chosen by <code>*STATIC, SOLVER=</code>)</td>
+      <td><code>solver::FaerCholesky</code> (crate <a href="https://docs.rs/faer/0.24.4/faer/">faer</a>), ordering in <code>ordering.rs</code></td>
+      <td><code>order</code>, <code>factorize</code>, <code>solve</code></td></tr>
+    <tr><td>⑤</td><td>Recover reactions, strains, stresses</td>
+      <td><code>results.c</code> → <code>resultsmech.f</code>; also prints the <code>.dat</code></td>
+      <td><code>analysis::recover</code></td>
+      <td><code>recovery</code></td></tr>
+    <tr><td>⑥</td><td>Write results</td>
+      <td><code>frd.c</code> (<code>.frd</code>); <code>.dat</code> comes from ⑤</td>
+      <td><code>dat::write_step</code>, <code>frd::FrdWriter</code></td>
+      <td><code>write</code></td></tr>
+  </tbody>
+</table>
+
+<h2>Top-level control</h2>
+
+<table>
+  <thead><tr><th></th><th>ccx 2.24</th><th>ccx-rs</th></tr></thead>
+  <tbody>
+    <tr><td>Entry point</td><td><code>main()</code> in <code>CalculiX.c</code> (~2,000 lines)</td><td><code>main.rs</code> → <code>lib.rs::run</code></td></tr>
+    <tr><td>Analysis dispatch</td><td>integer <code>nmethod</code> (1 = static … 16 = feasible direction); linear vs. nonlinear by <code>iperturb</code></td><td>none: linear static only; <code>analysis::run_steps</code> loops over steps</td></tr>
+    <tr><td>Linear static driver</td><td><code>linstatic.c</code> (127 arguments)</td><td><code>analysis::solve_static_step</code> (deck, step, solver, timings)</td></tr>
+    <tr><td>Model data</td><td>loose 1-D arrays passed by address; no commons (manual §9)</td><td>typed structs: <code>Deck</code>, <code>Model</code>, <code>Step</code>, <code>Element</code></td></tr>
+    <tr><td>Element type</td><td>8-char label <code>lakon(i)</code>, tested by character position</td><td><code>enum ElementType</code> (8 variants), exhaustive <code>match</code></td></tr>
+    <tr><td>Fatal error</td><td><code>FORTRAN(stop,())</code>, exit 201</td><td><code>Result</code> + <code>?</code> up to <code>main</code>, exit 201</td></tr>
+    <tr><td>Threads</td><td><code>OMP_NUM_THREADS</code></td><td><code>OMP_NUM_THREADS</code> (rayon pool + faer)</td></tr>
+    <tr><td>Size</td><td>~1,190 files, ~330k lines (Fortran + C)</td><td>27 files, ~6.8k lines (Rust)</td></tr>
+  </tbody>
+</table>
+
+<h2>Glossary of ccx array names seen so far</h2>
+
+<table>
+  <thead><tr><th>Name</th><th>Meaning</th><th>Name</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td><code>co</code></td><td>node coordinates</td><td><code>nk</code></td><td>number of nodes</td></tr>
+    <tr><td><code>kon</code></td><td>element connectivity (all elements, concatenated)</td><td><code>ne</code></td><td>number of elements</td></tr>
+    <tr><td><code>ipkon</code></td><td>start of element <i>i</i> in <code>kon</code> (&lt; 0: inactive)</td><td><code>lakon</code></td><td>element type label</td></tr>
+    <tr><td><code>nodeboun</code>, <code>ndirboun</code>, <code>xboun</code></td><td>SPC: node, direction, value</td><td><code>nmethod</code></td><td>analysis type code</td></tr>
+  </tbody>
+</table>
+
+<p><em>Naming rule (manual §9):</em> integers start with i–n, reals with a–h or o–z.</p>
+
+<h2>Sources</h2>
+<ul>
+  <li>ccx 2.24 manual, §9 "Programming rules" and §10 "Program structure" (<a href="https://www.dhondt.de/ccx_2.24.pdf">PDF</a>)</li>
+  <li><a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/lib.rs">ccx-rs <code>src/lib.rs</code></a>, <a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/src/analysis.rs">src/analysis.rs</a></li>
+  <li><a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/src/CalculiX.c#L1232-L1282">ccx <code>CalculiX.c</code> L1232–1282</a>, <a href="https://github.com/Dhondtguido/CalculiX/blob/57a4e718102da4af484911f9c3cd753849d454ab/src/linstatic.c">linstatic.c</a></li>
+</ul>
+
+</main>
+</body>
+</html>

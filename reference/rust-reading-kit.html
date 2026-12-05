@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference · Rust reading kit for Python developers</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body class="reference">
+<main>
+
+<h1>Rust reading kit</h1>
+<p class="subtitle">Enough Rust to <em>read</em> ccx-rs, mapped to Python. It grows with each lesson.</p>
+
+<div class="meta">
+  <span>Reference</span>
+  <span>Added in lesson <a href="../lessons/0001-one-run-two-programs.html">0001</a></span>
+</div>
+
+<h2>Functions, types, borrowing</h2>
+<table>
+  <thead><tr><th>Rust</th><th>Python cousin</th><th>Read it as</th><th>Seen in</th></tr></thead>
+  <tbody>
+    <tr><td><code>fn f(x: &amp;Model) -&gt; Result&lt;T&gt;</code></td><td><code>def f(x: Model) -&gt; T</code></td><td>Type hints the compiler enforces.</td><td><code>analysis.rs</code></td></tr>
+    <tr><td><code>let x = …;</code> / <code>let mut x = …;</code></td><td><code>x = …</code></td><td>Bindings are immutable unless marked <code>mut</code>.</td><td>everywhere</td></tr>
+    <tr><td><code>&amp;x</code></td><td>passing an object</td><td>Lend <code>x</code> read-only. The owner keeps it.</td><td><code>run_steps(&amp;deck, …)</code></td></tr>
+    <tr><td><code>&amp;mut x</code></td><td>passing a mutable object</td><td>Lend <code>x</code> for changes. Nobody else may touch it meanwhile.</td><td><code>&amp;mut times</code></td></tr>
+    <tr><td><code>Vec&lt;[f64; 3]&gt;</code></td><td><code>list[tuple[float,float,float]]</code></td><td>Growable array of fixed-size 3-arrays (e.g. displacements per node).</td><td><code>StepResult</code></td></tr>
+    <tr><td><code>&amp;[f64]</code></td><td>a view into a list / NumPy slice</td><td>A borrowed slice: pointer + length, no copy.</td><td><code>solution: &amp;[f64]</code></td></tr>
+  </tbody>
+</table>
+
+<h2>Errors</h2>
+<table>
+  <thead><tr><th>Rust</th><th>Python cousin</th><th>Read it as</th></tr></thead>
+  <tbody>
+    <tr><td><code>Result&lt;T&gt;</code> = <code>Ok(T)</code> or <code>Err(e)</code></td><td>return value <em>or</em> raised exception</td><td>A function that can fail says so in its type.</td></tr>
+    <tr><td><code>expr?</code></td><td>letting an exception propagate</td><td>"If <code>Err</code>, return it to my caller now; else unwrap the value."</td></tr>
+    <tr><td><code>.map_err(|e| …)</code></td><td><code>except E as e: raise Other(e)</code></td><td>Convert one error type into another.</td></tr>
+    <tr><td><code>.expect("msg")</code></td><td><code>assert x is not None, "msg"</code></td><td>Crash (panic) if this fails. Meant for "cannot happen".</td></tr>
+  </tbody>
+</table>
+
+<h2>Control flow and data</h2>
+<table>
+  <thead><tr><th>Rust</th><th>Python cousin</th><th>Read it as</th></tr></thead>
+  <tbody>
+    <tr><td><code>enum ElementType { C3D8, C3D20, … }</code></td><td><code>class ElementType(Enum)</code></td><td>Closed set of variants. Variants can carry data, e.g. <code>StepEvent::Started(usize)</code>.</td></tr>
+    <tr><td><code>match x { A =&gt; …, B(n) =&gt; … }</code></td><td><code>match x: case A: …</code></td><td>Must be exhaustive: a missing variant is a compile error.</td></tr>
+    <tr><td><code>struct Model { nodes: …, elements: … }</code></td><td><code>@dataclass class Model</code></td><td>Named fields; methods live in <code>impl Model { … }</code>.</td></tr>
+    <tr><td><code>|e| e.len()</code>, <code>|| expr</code></td><td><code>lambda e: len(e)</code></td><td>Closure. <code>impl FnMut(…)</code> in a signature = "pass a callback".</td></tr>
+    <tr><td><code>xs.iter().map(f).collect()</code></td><td><code>[f(x) for x in xs]</code></td><td>Lazy iterator chain, materialised by <code>collect</code>.</td></tr>
+    <tr><td><code>for (i, x) in xs.iter().enumerate()</code></td><td><code>for i, x in enumerate(xs)</code></td><td>Same idea.</td></tr>
+  </tbody>
+</table>
+
+<h2>Modules</h2>
+<table>
+  <thead><tr><th>Rust</th><th>Python cousin</th><th>Read it as</th></tr></thead>
+  <tbody>
+    <tr><td><code>mod analysis;</code> in <code>lib.rs</code></td><td>a module file <code>analysis.py</code></td><td>Declares <code>src/analysis.rs</code> as a module (private unless <code>pub mod</code>).</td></tr>
+    <tr><td><code>use crate::model::Model;</code></td><td><code>from .model import Model</code></td><td><code>crate</code> = this package's root.</td></tr>
+    <tr><td><code>pub fn</code> / <code>fn</code></td><td>no leading <code>_</code> / leading <code>_</code></td><td>Visibility is enforced, not conventional.</td></tr>
+    <tr><td><code>Cargo.toml</code> <code>[dependencies]</code></td><td><code>pyproject.toml</code> dependencies</td><td>ccx-rs depends only on <code>faer</code> (linear algebra) and <code>rayon</code> (threads).</td></tr>
+  </tbody>
+</table>
+
+<h2>Not yet covered (ask when you hit them)</h2>
+<p>Lifetimes (<code>'a</code>, <code>'_</code>), traits (<code>dyn LinearSolver</code>), generics, ownership moves.</p>
+
+<h2>Sources</h2>
+<ul>
+  <li><a href="https://doc.rust-lang.org/book/">The Rust Programming Language</a> ("the Book"): ch. 4 ownership, ch. 6 enums &amp; <code>match</code>, ch. 9 errors</li>
+  <li><a href="https://doc.rust-lang.org/rust-by-example/">Rust by Example</a>: runnable snippets per construct</li>
+</ul>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference · Better / worse ledger: ccx-rs vs ccx 2.24</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body class="reference">
+<main>
+
+<h1>Better / worse ledger</h1>
+<p class="subtitle">A running, evidence-backed verdict on ccx-rs against ccx 2.24. Every lesson adds rows or revises old ones.</p>
+
+<div class="meta">
+  <span>Reference</span>
+  <span>Last revised: lesson <a href="../lessons/0001-one-run-two-programs.html">0001</a> (ccx-rs <code>9341e56</code>)</span>
+</div>
+
+<p>Verdicts: <span class="tag better">better</span> <span class="tag worse">worse</span> <span class="tag mixed">equal / open</span>.
+A verdict is only as strong as its evidence column. Revise it when ccx-rs changes.</p>
+
+<h2>Correctness &amp; safety</h2>
+<table>
+  <thead><tr><th>Aspect</th><th>Verdict</th><th>Evidence</th><th>Lesson</th></tr></thead>
+  <tbody>
+    <tr><td>Bad input (typos, unknown cards)</td><td><span class="tag better">better</span></td><td>ccx matches keyword prefixes (<code>*STATICS</code> → <code>*STATIC</code>, exit 0). ccx-rs gives a hard error naming the line.</td><td>0001</td></tr>
+    <tr><td>Singular models</td><td><span class="tag better">better</span></td><td>No <code>*BOUNDARY</code>: ccx exits 0 with displacements of about 1e13. ccx-rs reports a singular matrix, exit 201.</td><td>0001</td></tr>
+    <tr><td>Linear static accuracy</td><td><span class="tag mixed">equal so far</span></td><td>Single C3D8: identical displacements to print precision. The benchmark report needs its own lesson.</td><td>0001</td></tr>
+  </tbody>
+</table>
+
+<h2>Scope</h2>
+<table>
+  <thead><tr><th>Aspect</th><th>Verdict</th><th>Evidence</th><th>Lesson</th></tr></thead>
+  <tbody>
+    <tr><td>Feature coverage</td><td><span class="tag worse">worse</span></td><td>1/20 procedures, 8/68 element types, 25/155 keywords; 30/643 test decks in scope (README @ <code>9341e56</code>).</td><td>0001</td></tr>
+  </tbody>
+</table>
+
+<h2>Code &amp; maintainability</h2>
+<table>
+  <thead><tr><th>Aspect</th><th>Verdict</th><th>Evidence</th><th>Lesson</th></tr></thead>
+  <tbody>
+    <tr><td>Readability of data flow</td><td><span class="tag better">better</span></td><td>Typed <code>Deck</code>/<code>Model</code> vs. 127 loose arrays into <code>linstatic</code>. ccx's style is a deliberate rule (manual §9: no commons, everything by argument).</td><td>0001</td></tr>
+    <tr><td>Element-type dispatch</td><td><span class="tag better">better</span></td><td><code>enum</code> + exhaustive <code>match</code> vs. character tests on <code>lakon</code> whose order matters.</td><td>0001</td></tr>
+    <tr><td>Generality of design</td><td><span class="tag mixed">open</span></td><td>Clean at 1/16 of the scope. ccx's label trick lets one <code>e_c3d.f</code> serve expanded 2-D and shell elements. Unproven whether ccx-rs stays clean at that scale.</td><td>0001</td></tr>
+  </tbody>
+</table>
+
+<h2>Open questions to settle in later lessons</h2>
+<ul>
+  <li>Performance: ccx-rs vs. ccx with SPOOLES/PARDISO on large models (see <a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/bench/REPORT.md">bench/REPORT.md</a>).</li>
+  <li>How strong is the verification? (Analytical, NAFEMS, ccx-comparison gates, what gets waived.)</li>
+  <li>Code quality of an AI-written codebase: see <a href="https://github.com/acc-aqt/ccx-rs/blob/9341e561c853200e149e0bec78f430be9744fb2c/docs/code-quality-report.md">docs/code-quality-report.md</a> (e.g. <code>input/mod.rs</code> at ~1,250 lines).</li>
+</ul>
+
+</main>
+</body>
+</html>
